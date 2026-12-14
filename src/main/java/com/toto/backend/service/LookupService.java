@@ -17,4 +17,6 @@ public interface LookupService {
                                   MultipartFile file);
     Map<String, Object> getCategoryData(Long categoryId, String employeeId);
     void submitFeedback(String employeeId, Long categoryId, String status, String note);
+    byte[] exportCategoryDataToExcel(Long categoryId, String employeeId);
+    byte[] exportCategoryDataToPdf(Long categoryId, String employeeId);
 }

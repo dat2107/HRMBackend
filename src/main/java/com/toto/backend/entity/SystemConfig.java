@@ -16,10 +16,7 @@ import java.time.LocalDateTime;
 public class SystemConfig {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(name = "config_key", unique = true, nullable = false, length = 100)
+    @Column(name = "config_key", nullable = false, length = 100)
     private String configKey;
 
     @Column(name = "config_value", columnDefinition = "TEXT")
