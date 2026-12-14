@@ -8,6 +8,8 @@ import com.toto.backend.exception.ErrorCode;
 import com.toto.backend.repository.EmployeeRepository;
 import com.toto.backend.repository.UpdateRequestRepository;
 import com.toto.backend.service.AdminService;
+import com.toto.backend.service.EmailService;
+import com.toto.backend.service.ExportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,15 +18,25 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class AdminServiceImpl implements AdminService {
 
+    private static final DateTimeFormatter DATETIME_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final List<String> EXPORT_HEADERS = List.of(
+            "Mã NV", "Họ tên", "Trường thay đổi", "Giá trị cũ", "Giá trị mới",
+            "Trạng thái", "Ghi chú admin", "Thời gian gửi", "Thời gian duyệt");
+
     private final UpdateRequestRepository updateRequestRepository;
     private final EmployeeRepository employeeRepository;
+    private final EmailService emailService;
+    private final ExportService exportService;
 
     @Override
     public List<UpdateRequest> getRequests(String statusFilter) {
@@ -42,6 +54,72 @@ public class AdminServiceImpl implements AdminService {
     @Override
     @Transactional
     public void approveRequest(Long requestId, String adminId) {
+        approveOne(requestId, adminId);
+    }
+
+    @Override
+    @Transactional
+    public void rejectRequest(Long requestId, String adminId, String adminNote) {
+        rejectOne(requestId, adminId, adminNote);
+    }
+
+    @Override
+    @Transactional
+    public void approveRequestsBulk(List<Long> requestIds, String adminId) {
+        for (Long requestId : requestIds) {
+            try {
+                approveOne(requestId, adminId);
+            } catch (AppException e) {
+                log.warn("[ADMIN BULK APPROVE] Skip request {}: {}", requestId, e.getMessage());
+            }
+        }
+    }
+
+    @Override
+    @Transactional
+    public void rejectRequestsBulk(List<Long> requestIds, String adminId, String adminNote) {
+        for (Long requestId : requestIds) {
+            try {
+                rejectOne(requestId, adminId, adminNote);
+            } catch (AppException e) {
+                log.warn("[ADMIN BULK REJECT] Skip request {}: {}", requestId, e.getMessage());
+            }
+        }
+    }
+
+    @Override
+    public byte[] exportRequestsToExcel(String statusFilter) {
+        return exportService.toExcel(EXPORT_HEADERS, buildExportRows(statusFilter), "Update Requests");
+    }
+
+    @Override
+    public byte[] exportRequestsToPdf(String statusFilter) {
+        return exportService.toPdf(EXPORT_HEADERS, buildExportRows(statusFilter), "Danh sách yêu cầu cập nhật");
+    }
+
+    private List<Map<String, String>> buildExportRows(String statusFilter) {
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (UpdateRequest req : getRequests(statusFilter)) {
+            Map<String, String> row = new LinkedHashMap<>();
+            row.put("Mã NV", nullToEmpty(req.getEmployeeId()));
+            row.put("Họ tên", nullToEmpty(req.getEmployeeName()));
+            row.put("Trường thay đổi", nullToEmpty(req.getFieldLabel()));
+            row.put("Giá trị cũ", nullToEmpty(req.getOldValue()));
+            row.put("Giá trị mới", nullToEmpty(req.getNewValue()));
+            row.put("Trạng thái", req.getStatus() != null ? req.getStatus().name() : "");
+            row.put("Ghi chú admin", nullToEmpty(req.getAdminNote()));
+            row.put("Thời gian gửi", req.getCreatedAt() != null ? req.getCreatedAt().format(DATETIME_FMT) : "");
+            row.put("Thời gian duyệt", req.getReviewedAt() != null ? req.getReviewedAt().format(DATETIME_FMT) : "");
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private String nullToEmpty(String value) {
+        return value != null ? value : "";
+    }
+
+    private void approveOne(Long requestId, String adminId) {
         UpdateRequest req = updateRequestRepository.findById(requestId)
                 .orElseThrow(() -> new AppException(ErrorCode.DATA_NOT_FOUND));
 
@@ -59,12 +137,13 @@ public class AdminServiceImpl implements AdminService {
         req.setReviewedAt(LocalDateTime.now());
         updateRequestRepository.save(req);
 
+        emailService.sendUpdateRequestApprovedEmail(
+                emp.getEmail(), emp.getFullName(), req.getFieldLabel(), req.getNewValue());
+
         log.info("[ADMIN APPROVE] {} approved request {} for employee {}", adminId, requestId, req.getEmployeeId());
     }
 
-    @Override
-    @Transactional
-    public void rejectRequest(Long requestId, String adminId, String adminNote) {
+    private void rejectOne(Long requestId, String adminId, String adminNote) {
         UpdateRequest req = updateRequestRepository.findById(requestId)
                 .orElseThrow(() -> new AppException(ErrorCode.DATA_NOT_FOUND));
 

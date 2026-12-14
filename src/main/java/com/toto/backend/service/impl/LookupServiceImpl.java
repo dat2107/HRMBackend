@@ -11,6 +11,7 @@ import com.toto.backend.exception.ErrorCode;
 import com.toto.backend.repository.LookupCategoryRepository;
 import com.toto.backend.repository.LookupFeedbackRepository;
 import com.toto.backend.service.ExcelParserService;
+import com.toto.backend.service.ExportService;
 import com.toto.backend.service.LookupService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ public class LookupServiceImpl implements LookupService {
     private final LookupCategoryRepository categoryRepository;
     private final LookupFeedbackRepository feedbackRepository;
     private final ExcelParserService excelParserService;
+    private final ExportService exportService;
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -123,7 +125,34 @@ public class LookupServiceImpl implements LookupService {
                             .filter(row -> row.values().stream()
                                     .anyMatch(v -> v != null && v.equalsIgnoreCase(employeeId)))
                             .collect(Collectors.toList());
-                    data.put("rows", filtered);
+
+                    if (filtered.size() >= 2) {
+                        // Nhân viên có từ 2 dòng dữ liệu trở lên: chia lại thành 3 cột
+                        // (cột 1 là tiêu đề, cột 2 là giá trị 1, cột 3 là giá trị 2, ...)
+                        @SuppressWarnings("unchecked")
+                        List<String> originalHeaders = (List<String>) data.get("headers");
+
+                        List<String> newHeaders = new ArrayList<>();
+                        newHeaders.add("Tiêu đề");
+                        for (int i = 1; i <= filtered.size(); i++) {
+                            newHeaders.add("Giá trị " + i);
+                        }
+
+                        List<Map<String, String>> reshaped = new ArrayList<>();
+                        for (String header : originalHeaders) {
+                            Map<String, String> newRow = new LinkedHashMap<>();
+                            newRow.put("Tiêu đề", header);
+                            for (int i = 0; i < filtered.size(); i++) {
+                                newRow.put("Giá trị " + (i + 1), filtered.get(i).getOrDefault(header, ""));
+                            }
+                            reshaped.add(newRow);
+                        }
+
+                        data.put("headers", newHeaders);
+                        data.put("rows", reshaped);
+                    } else {
+                        data.put("rows", filtered);
+                    }
                 }
             }
 
@@ -134,6 +163,32 @@ public class LookupServiceImpl implements LookupService {
             err.put("rows", List.of());
             return err;
         }
+    }
+
+    @Override
+    public byte[] exportCategoryDataToExcel(Long categoryId, String employeeId) {
+        return exportService.toExcel(extractHeaders(categoryId, employeeId), extractRows(categoryId, employeeId), "Lookup");
+    }
+
+    @Override
+    public byte[] exportCategoryDataToPdf(Long categoryId, String employeeId) {
+        LookupCategory cat = categoryRepository.findById(categoryId)
+                .orElseThrow(() -> new AppException(ErrorCode.DATA_NOT_FOUND));
+        String title = (cat.getCategoryName() == null ? "" : cat.getCategoryName())
+                + (cat.getPeriod() != null ? " - " + cat.getPeriod().format(DATE_FMT) : "");
+        return exportService.toPdf(extractHeaders(categoryId, employeeId), extractRows(categoryId, employeeId), title);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> extractHeaders(Long categoryId, String employeeId) {
+        Map<String, Object> data = getCategoryData(categoryId, employeeId);
+        return (List<String>) data.getOrDefault("headers", List.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, String>> extractRows(Long categoryId, String employeeId) {
+        Map<String, Object> data = getCategoryData(categoryId, employeeId);
+        return (List<Map<String, String>>) data.getOrDefault("rows", List.of());
     }
 
     @Override

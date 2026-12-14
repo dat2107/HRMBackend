@@ -42,6 +42,64 @@ public class EmailServiceImpl implements EmailService {
         }
     }
 
+    @Override
+    @Async
+    public void sendUpdateRequestApprovedEmail(String to, String employeeName, String fieldLabel, String newValue) {
+        if (to == null || to.isBlank()) return;
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+            helper.setFrom(fromEmail, "Human Resource");
+            helper.setTo(to);
+            helper.setSubject("HRM - Yêu cầu cập nhật thông tin đã được duyệt - " + employeeName);
+
+            String html = buildApprovedEmailHtml(employeeName, fieldLabel, newValue);
+            helper.setText(html, true);
+
+            mailSender.send(message);
+            log.info("[EMAIL] Sent approve notification to {}", obscureEmail(to));
+        } catch (Exception e) {
+            log.error("[EMAIL ERROR] Failed to send to {}: {}", to, e.getMessage());
+        }
+    }
+
+    private String buildApprovedEmailHtml(String name, String fieldLabel, String newValue) {
+        return """
+                <!DOCTYPE html>
+                <html>
+                <head><meta charset="UTF-8"></head>
+                <body style="margin:0;padding:0;font-family:'Segoe UI',sans-serif;background:#f4f7f6">
+                <table width="100%%" cellpadding="0" cellspacing="0" style="background:#f4f7f6">
+                  <tr><td align="center" style="padding:20px 0">
+                    <table width="600" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:4px;overflow:hidden;box-shadow:0 2px 5px rgba(0,0,0,.05);border:1px solid #e0e0e0">
+                      <tr><td style="background:#234699;color:#fff;text-align:center;padding:15px;font-size:16px;font-weight:bold;letter-spacing:1px">
+                        CỔNG THÔNG TIN NHÂN SỰ TVN
+                      </td></tr>
+                      <tr><td style="padding:20px 30px 5px;border-bottom:1px solid #eee">
+                        <h2 style="margin:0;color:#234699;font-size:18px">YÊU CẦU CẬP NHẬT ĐÃ ĐƯỢC DUYỆT</h2>
+                      </td></tr>
+                      <tr><td style="padding:15px 30px 25px;font-size:14px;line-height:1.6;color:#333">
+                        <p>Xin chào <strong>%s</strong>,</p>
+                        <p>Yêu cầu cập nhật thông tin của bạn đã được quản trị viên phê duyệt:</p>
+                        <table width="100%%" cellpadding="0" cellspacing="0" style="background:#f1f4f9;border-radius:8px;margin:20px 0">
+                          <tr><td style="padding:15px 20px">
+                            <div style="font-size:13px;color:#555">Trường thông tin: <strong>%s</strong></div>
+                            <div style="font-size:13px;color:#555;margin-top:6px">Giá trị mới: <strong>%s</strong></div>
+                          </td></tr>
+                        </table>
+                      </td></tr>
+                      <tr><td style="background:#f8f9fa;text-align:center;padding:10px;font-size:11px;color:#888;border-top:1px solid #eee">
+                        <p style="margin:2px 0">Email này được gửi tự động. Vui lòng không trả lời.</p>
+                        <p style="margin:2px 0">&copy; TOTO Vietnam Co., Ltd.</p>
+                      </td></tr>
+                    </table>
+                  </td></tr>
+                </table>
+                </body></html>
+                """.formatted(name, fieldLabel, newValue);
+    }
+
     private String buildPasswordEmailHtml(String name, String password) {
         return """
                 <!DOCTYPE html>

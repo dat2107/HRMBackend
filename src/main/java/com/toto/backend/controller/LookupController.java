@@ -8,6 +8,10 @@ import com.toto.backend.security.SecurityUtils;
 import com.toto.backend.service.LookupService;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -30,6 +34,27 @@ public class LookupController {
     public BaseResponse<Map<String, Object>> getCategoryData(@PathVariable Long id) {
         String employeeId = SecurityUtils.getCurrentEmployeeId();
         return responseFactory.success("success.default", lookupService.getCategoryData(id, employeeId));
+    }
+
+    @GetMapping("/categories/{id}/export/excel")
+    public ResponseEntity<byte[]> exportExcel(@PathVariable Long id) {
+        String employeeId = SecurityUtils.getCurrentEmployeeId();
+        byte[] content = lookupService.exportCategoryDataToExcel(id, employeeId);
+        return buildFileResponse(content, "lookup-" + id + ".xlsx",
+                MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+    }
+
+    @GetMapping("/categories/{id}/export/pdf")
+    public ResponseEntity<byte[]> exportPdf(@PathVariable Long id) {
+        String employeeId = SecurityUtils.getCurrentEmployeeId();
+        byte[] content = lookupService.exportCategoryDataToPdf(id, employeeId);
+        return buildFileResponse(content, "lookup-" + id + ".pdf", MediaType.APPLICATION_PDF);
+    }
+
+    private ResponseEntity<byte[]> buildFileResponse(byte[] content, String fileName, MediaType mediaType) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment().filename(fileName).build());
+        return ResponseEntity.ok().headers(headers).contentType(mediaType).body(content);
     }
 
     @GetMapping("/feedback/{categoryId}")

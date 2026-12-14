@@ -26,7 +26,7 @@ public class FieldConfig {
     private String dropdownValues;
 
     // 1 = optional (không bắt buộc file), 0 = required
-    @Column(name = "is_optional_upload")
+    @Column(name = "is_optional_file")
     private Integer isOptionalUpload = 0;
 
     // 1 = locked (không cho sửa)

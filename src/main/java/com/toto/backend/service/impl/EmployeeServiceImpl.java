@@ -89,18 +89,31 @@ public class EmployeeServiceImpl implements EmployeeService {
 
         String fieldLabel = dto.getFieldLabel().trim();
 
+        if (Objects.equals(dto.getOldVal(), dto.getNewVal())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
+
         Optional<FieldConfig> fc = fieldConfigRepository.findByFieldNameIgnoreCase(fieldLabel);
         if (fc.isPresent() && fc.get().getIsLocked() == 1) {
             throw new AppException(ErrorCode.FORBIDDEN);
         }
 
+        // Theo FieldConfig: 1 = optional (không bắt buộc file), 0 = required
+        // Nếu không tìm thấy cấu hình (orElse), ta cũng nên mặc định là true để tránh lỗi
+        boolean isOptional = fc.map(f -> f.getIsOptionalUpload() == 1).orElse(true);
+
         String fileUrl = "Không có tệp đính kèm";
-        boolean isOptional = fc.map(f -> f.getIsOptionalUpload() == 1).orElse(false);
 
         if (dto.getFileData() != null && !dto.getFileData().isBlank()) {
+            // Có dữ liệu file thì upload bình thường
             fileUrl = minioService.uploadBase64(dto.getFileData(), dto.getFileMimeType(), dto.getFileName());
-        } else if (!isOptional) {
-            throw new AppException(ErrorCode.INVALID_REQUEST);
+        } else {
+            // Không có dữ liệu file, kiểm tra xem có bắt buộc không
+            if (!isOptional) {
+                // Nếu NOT optional (tức là bắt buộc) thì mới quăng lỗi
+                throw new AppException(ErrorCode.INVALID_REQUEST);
+            }
+            // Nếu isOptional = true, code sẽ chạy tiếp xuống dưới và fileUrl giữ giá trị mặc định
         }
 
         UpdateRequest request = UpdateRequest.builder()

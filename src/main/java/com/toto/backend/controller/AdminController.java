@@ -3,13 +3,17 @@ package com.toto.backend.controller;
 import com.toto.backend.common.BaseResponse;
 import com.toto.backend.common.BaseResponseFactory;
 import com.toto.backend.dto.request.AdminReviewRequest;
+import com.toto.backend.dto.request.BulkReviewRequest;
 import com.toto.backend.entity.UpdateRequest;
 import com.toto.backend.security.SecurityUtils;
 import com.toto.backend.service.AdminService;
 import com.toto.backend.service.LookupService;
 import com.toto.backend.service.MinioService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -49,6 +53,39 @@ public class AdminController {
         String note = body != null ? body.getAdminNote() : "";
         adminService.rejectRequest(id, adminId, note);
         return responseFactory.success("success.default", null);
+    }
+
+    @PostMapping("/requests/approve-bulk")
+    public BaseResponse<Void> approveBulk(@RequestBody BulkReviewRequest body) {
+        String adminId = SecurityUtils.getCurrentEmployeeId();
+        adminService.approveRequestsBulk(body.getRequestIds(), adminId);
+        return responseFactory.success("success.default", null);
+    }
+
+    @PostMapping("/requests/reject-bulk")
+    public BaseResponse<Void> rejectBulk(@RequestBody BulkReviewRequest body) {
+        String adminId = SecurityUtils.getCurrentEmployeeId();
+        adminService.rejectRequestsBulk(body.getRequestIds(), adminId, body.getAdminNote());
+        return responseFactory.success("success.default", null);
+    }
+
+    @GetMapping("/requests/export/excel")
+    public ResponseEntity<byte[]> exportExcel(@RequestParam(defaultValue = "ALL") String status) {
+        byte[] content = adminService.exportRequestsToExcel(status);
+        return buildFileResponse(content, "update-requests-" + status.toLowerCase() + ".xlsx",
+                MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+    }
+
+    @GetMapping("/requests/export/pdf")
+    public ResponseEntity<byte[]> exportPdf(@RequestParam(defaultValue = "ALL") String status) {
+        byte[] content = adminService.exportRequestsToPdf(status);
+        return buildFileResponse(content, "update-requests-" + status.toLowerCase() + ".pdf", MediaType.APPLICATION_PDF);
+    }
+
+    private ResponseEntity<byte[]> buildFileResponse(byte[] content, String fileName, MediaType mediaType) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment().filename(fileName).build());
+        return ResponseEntity.ok().headers(headers).contentType(mediaType).body(content);
     }
 
     @PostMapping(value = "/lookup/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
