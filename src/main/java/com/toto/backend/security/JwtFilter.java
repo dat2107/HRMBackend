@@ -46,7 +46,6 @@ public class JwtFilter extends OncePerRequestFilter {
         }
 
         String token = getTokenFromRequest(request);
-        System.out.println(">>> Token lấy ra: " + token);
 
         if (token != null && jwtUtil.validateToken(token)
                 && SecurityContextHolder.getContext().getAuthentication() == null) {
