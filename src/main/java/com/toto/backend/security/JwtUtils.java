@@ -115,9 +115,12 @@ public class JwtUtils {
                     .parseClaimsJws(token);
             return true;
         } catch (JwtException e) {
-            System.err.println("❌ JWT validation failed: " + e.getMessage());
             return false;
         }
+    }
+
+    public boolean isRefreshToken(String token) {
+        return "refresh".equals(extractClaims(token).get("type", String.class));
     }
 
     public Integer getTokenVersion(String token) {

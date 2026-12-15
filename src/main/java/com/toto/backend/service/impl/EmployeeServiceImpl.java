@@ -1,5 +1,7 @@
 package com.toto.backend.service.impl;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import com.toto.backend.dto.request.UpdateRequestDto;
 import com.toto.backend.dto.response.EmployeeProfileResponse;
 import com.toto.backend.entity.*;
@@ -88,14 +90,30 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
         String fieldLabel = dto.getFieldLabel().trim();
-
-        if (Objects.equals(dto.getOldVal(), dto.getNewVal())) {
-            throw new AppException(ErrorCode.INVALID_REQUEST);
-        }
+        String newVal = dto.getNewVal().trim();
 
         Optional<FieldConfig> fc = fieldConfigRepository.findByFieldNameIgnoreCase(fieldLabel);
-        if (fc.isPresent() && fc.get().getIsLocked() == 1) {
+        Map<String, FieldConfig> configMap = new LinkedHashMap<>();
+        fc.ifPresent(f -> configMap.put(fieldLabel.toLowerCase(), f));
+
+        // The current value and editability come from the database, never from the client
+        EmployeeProfileResponse.FieldDetail field = buildFieldDetails(emp, configMap, Map.of()).stream()
+                .filter(d -> d.getLabel().equals(fieldLabel))
+                .findFirst()
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_REQUEST));
+        if (!field.isEditable()) {
             throw new AppException(ErrorCode.FORBIDDEN);
+        }
+        if (newVal.equals(field.getRawValue())) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
+        validateNewValue(field.getKey(), newVal);
+
+        boolean alreadyPending = updateRequestRepository
+                .findByEmployeeIdAndStatusOrderByCreatedAtDesc(employeeId, Status.PENDING).stream()
+                .anyMatch(r -> r.getFieldLabel().equals(fieldLabel));
+        if (alreadyPending) {
+            throw new AppException(ErrorCode.CONFLICT_DATA);
         }
 
         // Theo FieldConfig: 1 = optional (không bắt buộc file), 0 = required
@@ -120,14 +138,32 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .employeeId(employeeId)
                 .employeeName(emp.getFullName())
                 .fieldLabel(fieldLabel)
-                .oldValue(dto.getOldVal())
-                .newValue(dto.getNewVal())
+                .oldValue(field.getValue())
+                .newValue(newVal)
                 .fileUrl(fileUrl)
                 .status(Status.PENDING)
                 .build();
 
         updateRequestRepository.save(request);
         log.info("[UPDATE REQUEST] {} submitted update for field '{}'", employeeId, fieldLabel);
+    }
+
+    private void validateNewValue(String key, String value) {
+        boolean valid = switch (key) {
+            case "email", "personalEmail" -> value.matches("^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]+$");
+            case "birthDate", "startDate" -> {
+                try {
+                    LocalDate date = LocalDate.parse(value, DATE_FORM);
+                    yield !"birthDate".equals(key) || date.isBefore(LocalDate.now());
+                } catch (DateTimeParseException e) {
+                    yield false;
+                }
+            }
+            default -> true;
+        };
+        if (!valid) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
     }
 
     @Override
@@ -214,7 +250,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .rawValue(value)
                 .editable(editable)
                 .inputType(inputType)
-                .isPending(isPending)
+                .pending(isPending)
                 .pendingVal(pendingVal)
                 .build());
     }
@@ -241,7 +277,7 @@ public class EmployeeServiceImpl implements EmployeeService {
                 .rawValue(formVal)
                 .editable(!isLocked)
                 .inputType("date")
-                .isPending(isPending)
+                .pending(isPending)
                 .pendingVal(pendingVal)
                 .build());
     }

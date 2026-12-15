@@ -26,6 +26,11 @@ public class LookupFeedback {
     @JoinColumn(name = "category_id", nullable = false)
     private LookupCategory category;
 
+    // Required by the lookup_feedbacks table; feedback is per category, so always 0
+    @Builder.Default
+    @Column(name = "source_row_index", nullable = false)
+    private int sourceRowIndex = 0;
+
     @Column(name = "status_value", length = 100)
     private String statusValue;
 

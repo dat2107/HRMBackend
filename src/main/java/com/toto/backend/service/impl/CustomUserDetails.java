@@ -18,6 +18,7 @@ public class CustomUserDetails implements UserDetails {
     private final Role role;
     private final Integer tokenVersion;
     private final boolean accountLocked;
+    private final boolean mustChangePassword;
 
     public CustomUserDetails(Account account) {
         this.employeeId = account.getEmployeeId();
@@ -25,6 +26,7 @@ public class CustomUserDetails implements UserDetails {
         this.role = account.getRole();
         this.tokenVersion = account.getTokenVersion() != null ? account.getTokenVersion() : 0;
         this.accountLocked = Boolean.TRUE.equals(account.getIsLocked());
+        this.mustChangePassword = Boolean.TRUE.equals(account.getForceChangePwd());
     }
 
     @Override

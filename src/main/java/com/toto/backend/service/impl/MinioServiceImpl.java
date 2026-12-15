@@ -1,5 +1,8 @@
 package com.toto.backend.service.impl;
 
+import com.toto.backend.exception.AppException;
+import com.toto.backend.exception.ErrorCode;
+import java.net.URI;
 import com.toto.backend.service.MinioService;
 import io.minio.*;
 import io.minio.http.Method;
@@ -25,6 +28,7 @@ public class MinioServiceImpl implements MinioService {
     @Value("${minio.bucket}")
     private String bucket;
 
+    private static final int MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
     private static final long MAX_EXCEL_BYTES = 50L * 1024 * 1024;
 
     @Override
@@ -63,11 +67,8 @@ public class MinioServiceImpl implements MinioService {
 
     @Override
     public String uploadBase64(String base64Data, String mimeType, String originalFilename) {
+        byte[] bytes = decodeAndValidate(base64Data, mimeType);
         try {
-            byte[] bytes = Base64.getDecoder().decode(base64Data);
-            validateFileSize(bytes.length);
-            validateMimeType(mimeType);
-
             String ext = getExtension(mimeType);
             String objectName = "uploads/" + UUID.randomUUID() + "." + ext;
 
@@ -97,7 +98,7 @@ public class MinioServiceImpl implements MinioService {
                             .method(Method.GET)
                             .bucket(bucket)
                             .object(objectName)
-                            .expiry(7, TimeUnit.DAYS)
+                            .expiry(1, TimeUnit.HOURS)
                             .build()
             );
         } catch (Exception e) {
@@ -106,19 +107,35 @@ public class MinioServiceImpl implements MinioService {
         }
     }
 
-    private void validateFileSize(int size) {
-        if (size > 5 * 1024 * 1024) {
-            throw new IllegalArgumentException("File quá lớn (Tối đa 5MB)");
-        }
+    @Override
+    public String refreshUrl(String storedUrl) {
+        if (storedUrl == null || !storedUrl.startsWith("http")) return storedUrl;
+        String prefix = "/" + bucket + "/";
+        String path = URI.create(storedUrl).getPath();
+        return path.startsWith(prefix) ? getPresignedUrl(path.substring(prefix.length())) : storedUrl;
     }
 
-    private void validateMimeType(String mimeType) {
-        java.util.Set<String> allowed = java.util.Set.of(
-                "image/jpeg", "image/png", "image/jpg", "application/pdf"
-        );
-        if (!allowed.contains(mimeType)) {
-            throw new IllegalArgumentException("Loại file không được phép: " + mimeType);
+    // The declared type is client-controlled, so the file signature has to match it
+    private byte[] decodeAndValidate(String base64Data, String mimeType) {
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(base64Data);
+        } catch (IllegalArgumentException e) {
+            throw new AppException(ErrorCode.INVALID_FILE);
         }
+        int[] signature = switch (mimeType == null ? "" : mimeType) {
+            case "image/jpeg", "image/jpg" -> new int[]{0xFF, 0xD8, 0xFF};
+            case "image/png" -> new int[]{0x89, 0x50, 0x4E, 0x47};
+            case "application/pdf" -> new int[]{0x25, 0x50, 0x44, 0x46};
+            default -> null;
+        };
+        if (signature == null || bytes.length < signature.length || bytes.length > MAX_UPLOAD_BYTES) {
+            throw new AppException(ErrorCode.INVALID_FILE);
+        }
+        for (int i = 0; i < signature.length; i++) {
+            if ((bytes[i] & 0xFF) != signature[i]) throw new AppException(ErrorCode.INVALID_FILE);
+        }
+        return bytes;
     }
 
     private String getExtension(String mimeType) {

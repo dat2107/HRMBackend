@@ -1,5 +1,6 @@
 package com.toto.backend.exception;
 
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import com.toto.backend.common.BaseResponse;
 import com.toto.backend.common.BaseResponseFactory;
 import com.toto.backend.util.MessageTranslator;
@@ -58,6 +59,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<?> handleConstraint(ConstraintViolationException ex) {
         return new ResponseEntity<>(ex.getMessage(), HttpStatus.BAD_REQUEST);
+    }
+
+    // Unknown URL: a 404, not a server error
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<?> handleNotFound(NoResourceFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
     }
 
     // Lỗi không xác định

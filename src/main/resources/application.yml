@@ -24,15 +24,17 @@ spring:
   jpa:
     hibernate:
       ddl-auto: update
-    show-sql: 'true'
+    show-sql: 'false'
     properties:
       hibernate:
         format_sql: 'true'
 
-logging:
-  level:
-    org.springframework.security: DEBUG
-    org.springframework.security.web.FilterChainProxy: TRACE
+# API documentation is off unless explicitly enabled
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:false}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:false}
 
 
 jwt:

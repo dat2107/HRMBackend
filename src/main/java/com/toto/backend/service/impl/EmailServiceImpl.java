@@ -1,5 +1,6 @@
 package com.toto.backend.service.impl;
 
+import org.springframework.web.util.HtmlUtils;
 import com.toto.backend.service.EmailService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -97,7 +98,7 @@ public class EmailServiceImpl implements EmailService {
                   </td></tr>
                 </table>
                 </body></html>
-                """.formatted(name, fieldLabel, newValue);
+                """.formatted(escape(name), escape(fieldLabel), escape(newValue));
     }
 
     private String buildPasswordEmailHtml(String name, String password) {
@@ -140,7 +141,11 @@ public class EmailServiceImpl implements EmailService {
                   </td></tr>
                 </table>
                 </body></html>
-                """.formatted(name, password);
+                """.formatted(escape(name), escape(password));
+    }
+
+    private String escape(String value) {
+        return value == null ? "" : HtmlUtils.htmlEscape(value, "UTF-8");
     }
 
     private String obscureEmail(String email) {

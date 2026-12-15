@@ -121,9 +121,15 @@ public class LookupServiceImpl implements LookupService {
                 @SuppressWarnings("unchecked")
                 List<Map<String, String>> rows = (List<Map<String, String>>) data.get("rows");
                 if (rows != null) {
+                    // Match on the employee id column when the sheet has a recognisable one,
+                    // so an id mentioned elsewhere (e.g. as a manager) does not expose the row
+                    List<String> idColumns = ((List<?>) data.get("headers")).stream()
+                            .map(String::valueOf)
+                            .filter(h -> h.trim().toLowerCase().matches("(mã\\s*(số\\s*)?(nhân viên|nv)|msnv|employee\\s*(id|code))"))
+                            .toList();
                     List<Map<String, String>> filtered = rows.stream()
-                            .filter(row -> row.values().stream()
-                                    .anyMatch(v -> v != null && v.equalsIgnoreCase(employeeId)))
+                            .filter(row -> (idColumns.isEmpty() ? row.values().stream() : idColumns.stream().map(row::get))
+                                    .anyMatch(v -> v != null && v.trim().equalsIgnoreCase(employeeId)))
                             .collect(Collectors.toList());
 
                     if (filtered.size() >= 2) {

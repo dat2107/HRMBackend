@@ -25,22 +25,8 @@ public class JwtFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         String path = request.getRequestURI();
-        System.out.println(">>> Request path: " + path);
 
-        if (path.startsWith("/api/auth/login")
-                || path.startsWith("/api/auth/register")
-                || path.startsWith("/api/auth/forgot-password")
-                || path.startsWith("/api/auth/verify-forgot-password-otp")
-                || path.startsWith("/login/oauth2")
-                || path.equals("/login")
-                || path.equals("/register")
-                || path.startsWith("/css")
-                || path.startsWith("/js")
-                || path.startsWith("/assets")
-                || path.startsWith("/favicon.ico")
-                || path.endsWith(".jsp")
-                || path.startsWith("/WEB-INF")) {
-
+        if (path.equals("/api/auth/login") || path.equals("/api/auth/forgot-password")) {
             chain.doFilter(request, response);
             return;
         }
@@ -48,6 +34,7 @@ public class JwtFilter extends OncePerRequestFilter {
         String token = getTokenFromRequest(request);
 
         if (token != null && jwtUtil.validateToken(token)
+                && !jwtUtil.isRefreshToken(token)
                 && SecurityContextHolder.getContext().getAuthentication() == null) {
 
             String username = jwtUtil.getUsernameFromToken(token);
@@ -70,9 +57,18 @@ public class JwtFilter extends OncePerRequestFilter {
                     response.getWriter().write("User is disabled");
                     return;
                 }
-            }
 
-            System.out.println(">>> Authorities từ userDetails: " + userDetails.getAuthorities());
+                // A temporary password only allows choosing a new one
+                if (customUserDetails.isMustChangePassword()
+                        && !path.equals("/api/auth/change-password")
+                        && !path.equals("/api/auth/logout")
+                        && !path.startsWith("/api/config/")) {
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.getWriter().write("{\"code\":\"MUST_CHANGE_PASSWORD\"}");
+                    return;
+                }
+            }
 
             UsernamePasswordAuthenticationToken auth =
                     new UsernamePasswordAuthenticationToken(
@@ -86,8 +82,6 @@ public class JwtFilter extends OncePerRequestFilter {
             );
 
             SecurityContextHolder.getContext().setAuthentication(auth);
-
-            System.out.println(">>> AUTH SET: " + auth);
         }
 
         chain.doFilter(request, response);

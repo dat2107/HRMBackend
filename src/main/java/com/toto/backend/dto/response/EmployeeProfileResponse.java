@@ -1,5 +1,6 @@
 package com.toto.backend.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import lombok.Data;
 
@@ -33,7 +34,9 @@ public class EmployeeProfileResponse {
         private String rawValue;
         private boolean editable;
         private String inputType;
-        private boolean isPending;
+        // Lombok would serialise "isPending" as "pending"; the web client reads "isPending"
+        @JsonProperty("isPending")
+        private boolean pending;
         private String pendingVal;
     }
 

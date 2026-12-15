@@ -16,6 +16,10 @@ import com.toto.backend.security.JwtUtils;
 import com.toto.backend.service.AuthService;
 import com.toto.backend.service.EmailService;
 import jakarta.transaction.Transactional;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -36,13 +40,17 @@ public class AuthServiceImpl implements AuthService {
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
 
+    private static final Duration RESET_COOLDOWN = Duration.ofMinutes(5);
+    private final Map<String, Instant> lastPasswordReset = new ConcurrentHashMap<>();
+
     private static final String CHARS_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     private static final String CHARS_LOWER = "abcdefghijklmnopqrstuvwxyz";
     private static final String CHARS_DIGIT = "0123456789";
     private static final String CHARS_SPECIAL = "!@#$%&*";
 
+    // Failed attempts must be committed even though login ends with an exception
     @Override
-    @Transactional
+    @Transactional(dontRollbackOn = AppException.class)
     public LoginResponse login(LoginRequest request) {
         String empId = request.getEmployeeId().trim().toUpperCase();
 
@@ -50,8 +58,9 @@ public class AuthServiceImpl implements AuthService {
             throw new AppException(ErrorCode.INVALID_REQUEST);
         }
 
+        // Same error as a wrong password, so employee ids cannot be probed
         Account account = accountRepository.findByEmployeeId(empId)
-                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+                .orElseThrow(() -> new AppException(ErrorCode.INVALID_PASSWORD));
 
         checkAccountLockout(account);
 
@@ -128,6 +137,12 @@ public class AuthServiceImpl implements AuthService {
         String systemEmail = getEmployeeEmail(employee);
         if (systemEmail == null || !systemEmail.toLowerCase().equals(inputEmail)) return;
 
+        // One reset per account per cooldown window; the caller still sees success
+        Instant now = Instant.now();
+        Instant previous = lastPasswordReset.get(empId);
+        if (previous != null && previous.plus(RESET_COOLDOWN).isAfter(now)) return;
+        lastPasswordReset.put(empId, now);
+
         String newPassword = generateSecurePassword();
 
         Account account = accountRepository.findByEmployeeId(empId).orElse(null);
@@ -142,6 +157,10 @@ public class AuthServiceImpl implements AuthService {
         } else {
             account.setPasswordHash(passwordEncoder.encode(newPassword));
             account.setForceChangePwd(true);
+            // Proving access to the registered mailbox also lifts a lockout
+            account.setFailedAttempts(0);
+            account.setIsLocked(false);
+            account.setLockedUntil(null);
             account.setTokenVersion(account.getTokenVersion() + 1);
         }
         accountRepository.save(account);
@@ -152,7 +171,7 @@ public class AuthServiceImpl implements AuthService {
     private void checkAccountLockout(Account account) {
         if (Boolean.TRUE.equals(account.getIsLocked())) {
             if (account.getLockedUntil() != null && LocalDateTime.now().isBefore(account.getLockedUntil())) {
-                throw new AppException(ErrorCode.USER_NOT_ACTIVE);
+                throw new AppException(ErrorCode.ACCOUNT_LOCKED);
             } else {
                 account.setIsLocked(false);
                 account.setFailedAttempts(0);

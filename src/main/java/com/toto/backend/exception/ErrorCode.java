@@ -37,6 +37,9 @@ public enum ErrorCode {
     INVALID_OTP("AUTH_0010", "error.invalidOtp", HttpStatus.BAD_REQUEST),
     OTP_EXPIRED("AUTH_0011", "error.otp.expired", HttpStatus.BAD_REQUEST),
 
+    ACCOUNT_LOCKED("AUTH_012", "error.user.locked", HttpStatus.BAD_REQUEST),
+    INVALID_FILE("VALID_003", "error.file.invalid", HttpStatus.BAD_REQUEST),
+
     // DATA ERRORS
     DATA_NOT_FOUND("DATA_001", "error.data.not_found", HttpStatus.NOT_FOUND),
     CONFLICT_DATA("DATA_002", "error.conflict", HttpStatus.CONFLICT),

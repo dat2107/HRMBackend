@@ -1,5 +1,7 @@
 package com.toto.backend.service.impl;
 
+import com.toto.backend.service.MinioService;
+import java.time.format.DateTimeParseException;
 import com.toto.backend.entity.Employee;
 import com.toto.backend.entity.UpdateRequest;
 import com.toto.backend.enums.Status;
@@ -37,9 +39,17 @@ public class AdminServiceImpl implements AdminService {
     private final EmployeeRepository employeeRepository;
     private final EmailService emailService;
     private final ExportService exportService;
+    private final MinioService minioService;
 
     @Override
     public List<UpdateRequest> getRequests(String statusFilter) {
+        List<UpdateRequest> requests = findRequests(statusFilter);
+        // Stored links expire, so sign a fresh one on every read (not persisted: no transaction here)
+        requests.forEach(r -> r.setFileUrl(minioService.refreshUrl(r.getFileUrl())));
+        return requests;
+    }
+
+    private List<UpdateRequest> findRequests(String statusFilter) {
         if (statusFilter == null || statusFilter.isBlank() || "ALL".equalsIgnoreCase(statusFilter)) {
             return updateRequestRepository.findAllByOrderByCreatedAtDesc();
         }
@@ -99,7 +109,7 @@ public class AdminServiceImpl implements AdminService {
 
     private List<Map<String, String>> buildExportRows(String statusFilter) {
         List<Map<String, String>> rows = new ArrayList<>();
-        for (UpdateRequest req : getRequests(statusFilter)) {
+        for (UpdateRequest req : findRequests(statusFilter)) {
             Map<String, String> row = new LinkedHashMap<>();
             row.put("Mã NV", nullToEmpty(req.getEmployeeId()));
             row.put("Họ tên", nullToEmpty(req.getEmployeeName()));
@@ -166,11 +176,8 @@ public class AdminServiceImpl implements AdminService {
             case "Email cá nhân" -> emp.setPersonalEmail(newValue);
             case "Số điện thoại" -> emp.setPhone(newValue);
             case "CCCD" -> emp.setIdCard(newValue);
-            case "Ngày sinh" -> {
-                try {
-                    emp.setBirthDate(LocalDate.parse(newValue, DateTimeFormatter.ofPattern("yyyy-MM-dd")));
-                } catch (Exception ignored) {}
-            }
+            case "Ngày sinh" -> emp.setBirthDate(parseDate(newValue));
+            case "Ngày vào làm" -> emp.setStartDate(parseDate(newValue));
             case "Giới tính" -> emp.setGender(newValue);
             case "Dân tộc" -> emp.setEthnicity(newValue);
             case "Tỉnh/TP thường trú" -> emp.setProvince(newValue);
@@ -181,7 +188,16 @@ public class AdminServiceImpl implements AdminService {
             case "Số tài khoản ngân hàng" -> emp.setBankAccount(newValue);
             case "Tên ngân hàng" -> emp.setBankName(newValue);
             case "Mã BHXH" -> emp.setInsuranceCode(newValue);
-            default -> log.warn("[ADMIN] Unknown field label: {}", fieldLabel);
+            // Never mark a request approved when nothing can be applied
+            default -> throw new AppException(ErrorCode.INVALID_REQUEST);
+        }
+    }
+
+    private LocalDate parseDate(String value) {
+        try {
+            return LocalDate.parse(value);
+        } catch (DateTimeParseException e) {
+            throw new AppException(ErrorCode.INVALID_REQUEST);
         }
     }
 }
